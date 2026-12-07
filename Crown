@@ -1,0 +1,251 @@
+--=============================================================
+--  CORONA ORBITANTE v3 - MÓVIL / PC
+--  Arranca automático + botones en pantalla
+--=============================================================
+
+local Players    = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS        = game:GetService("UserInputService")
+
+local LP = Players.LocalPlayer
+local PG = LP:WaitForChild("PlayerGui")
+
+local CONFIG = {
+	Patterns = { "crown", "gingerbread", "corona" },
+	Radius = 3,
+	Height = 1.5,
+	Speed  = 0.6,
+	Spin   = 3,
+	Tilt   = 12,
+}
+
+local active, conn, handle, acc, relRot, spinAngle
+local alignPos, alignOri, att
+
+local function say(m) print("[Corona] " .. m) end
+
+local function findCrown(char)
+	local fallback
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("Accessory") and d:FindFirstChild("Handle") then
+			local n = string.lower(d.Name)
+			for _, p in ipairs(CONFIG.Patterns) do
+				if string.find(n, p) then return d end
+			end
+			fallback = d
+		end
+	end
+	return fallback
+end
+
+local function clearWelds(a)
+	for _, d in ipairs(a:GetDescendants()) do
+		if d:IsA("Weld") or d:IsA("WeldConstraint") or d:IsA("Motor6D") then
+			d:Destroy()
+		end
+	end
+end
+
+local function clearConstraints()
+	if alignPos then alignPos:Destroy() alignPos = nil end
+	if alignOri then alignOri:Destroy() alignOri = nil end
+	if att      then att:Destroy()      att      = nil end
+end
+
+local function stop()
+	if conn then conn:Disconnect() conn = nil end
+	clearConstraints()
+	active = false
+end
+
+local function restore()
+	stop()
+	if not (acc and acc.Parent and handle and handle.Parent) then return end
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+
+	clearWelds(acc)
+	handle.Anchored = false
+	pcall(function() handle:SetNetworkOwner(nil) end)
+
+	local w = Instance.new("Weld")
+	w.Name  = "AccessoryWeld"
+	w.Part0 = root
+	w.Part1 = handle
+	w.C0    = relRot or CFrame.new(0, 1.5, 0)
+	w.C1    = CFrame.new()
+	w.Parent = acc
+	say("Corona restaurada.")
+end
+
+local function start()
+	stop()
+	local char = LP.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then say("Sin personaje todavía.") return end
+
+	local a = findCrown(char)
+	local h = a and a:FindFirstChild("Handle")
+	if not h then
+		say("No encontré la corona. Accesorios en el personaje:")
+		for _, d in ipairs(char:GetChildren()) do
+			if d:IsA("Accessory") then say("  - " .. d.Name) end
+		end
+		return
+	end
+	say("Usando accesorio: " .. a.Name)
+
+	acc, handle = a, h
+
+	local rel = root.CFrame:ToObjectSpace(h.CFrame)
+	relRot = rel - rel.Position
+
+	clearWelds(a)
+
+	h.Anchored   = false
+	h.CanCollide = false
+	h.CanTouch   = false
+	h.Massless   = false
+
+	pcall(function() h:SetNetworkOwner(LP) end)
+
+	att = Instance.new("Attachment")
+	att.Parent = h
+
+	alignPos = Instance.new("AlignPosition")
+	alignPos.Mode            = Enum.PositionAlignmentMode.OneAttachment
+	alignPos.Attachment0     = att
+	alignPos.MaxForce        = 1e6
+	alignPos.Responsiveness  = 200
+	alignPos.RigidityEnabled = true
+	alignPos.Parent          = h
+
+	alignOri = Instance.new("AlignOrientation")
+	alignOri.Mode            = Enum.OrientationAlignmentMode.OneAttachment
+	alignOri.Attachment0     = att
+	alignOri.RigidityEnabled = true
+	alignOri.Parent          = h
+
+	active    = true
+	spinAngle = 0
+	local angle = 0
+
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if not (handle and handle.Parent and root.Parent) then stop() return end
+		angle     = angle + math.rad(360 * CONFIG.Speed) * dt
+		spinAngle = spinAngle + math.rad(360 * CONFIG.Spin) * dt
+
+		local target = root.CFrame
+			* CFrame.new(0, CONFIG.Height, 0)
+			* CFrame.Angles(0, angle, 0)
+			* CFrame.new(CONFIG.Radius, 0, 0)
+			* relRot
+			* CFrame.Angles(math.rad(CONFIG.Tilt), 0, 0)
+			* CFrame.Angles(0, spinAngle, 0)
+
+		alignPos.Position = target.Position
+		alignOri.CFrame   = target.Rotation
+	end)
+	say("Órbita activa.")
+end
+
+--================= BOTONES =================
+local old = PG:FindFirstChild("CoronaOrbitGUI")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "CoronaOrbitGUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.Parent = PG
+
+local frame = Instance.new("Frame")
+frame.AnchorPoint = Vector2.new(0, 1)
+frame.Position = UDim2.new(0, 12, 1, -20)
+frame.Size = UDim2.fromOffset(236, 54)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+frame.BackgroundTransparency = 0.15
+frame.BorderSizePixel = 0
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
+
+local pad = Instance.new("UIPadding")
+pad.PaddingTop = UDim.new(0, 6)
+pad.PaddingBottom = UDim.new(0, 6)
+pad.PaddingLeft = UDim.new(0, 6)
+pad.PaddingRight = UDim.new(0, 6)
+pad.Parent = frame
+
+local layout = Instance.new("UIListLayout")
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.Padding = UDim.new(0, 6)
+layout.Parent = frame
+
+local function mkButton(text, color)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0.5, -3, 1, 0)
+	b.BackgroundColor3 = color
+	b.BorderSizePixel = 0
+	b.Text = text
+	b.TextScaled = true
+	b.Font = Enum.Font.GothamBold
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.AutoButtonColor = true
+	b.Parent = frame
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = b
+
+	local t = Instance.new("UITextSizeConstraint")
+	t.MaxTextSize = 20
+	t.Parent = b
+	return b
+end
+
+local toggleBtn = mkButton("ORBITA: OFF", Color3.fromRGB(60, 130, 60))
+local resetBtn  = mkButton("RESTAURAR",   Color3.fromRGB(130, 60, 60))
+
+toggleBtn.MouseButton1Click:Connect(function()
+	if active then
+		stop()
+		toggleBtn.Text = "ORBITA: OFF"
+		toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 130, 60)
+	else
+		start()
+		if active then
+			toggleBtn.Text = "ORBITA: ON"
+			toggleBtn.BackgroundColor3 = Color3.fromRGB(150, 40, 40)
+		end
+	end
+end)
+
+resetBtn.MouseButton1Click:Connect(function()
+	restore()
+	toggleBtn.Text = "ORBITA: OFF"
+	toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 130, 60)
+end)
+
+-- teclas para PC (opcional)
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.Q then toggleBtn:Activate() end
+	if input.KeyCode == Enum.KeyCode.X then resetBtn:Activate() end
+end)
+
+LP.CharacterAdded:Connect(function()
+	task.wait(1)
+	stop()
+end)
+
+-- arranque automático
+task.wait(1)
+start()
+if active then
+	toggleBtn.Text = "ORBITA: ON"
+	toggleBtn.BackgroundColor3 = Color3.fromRGB(150, 40, 40)
+end
